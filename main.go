@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -13,27 +16,60 @@ import (
 	"windows-tts/pkg/text"
 )
 
+func readInputText() (string, error) {
+	// If a positional argument is provided and is not "-", read it as file path or literal text
+	if len(os.Args) >= 2 && os.Args[1] != "-" {
+		inputArg := os.Args[1]
+		if info, err := os.Stat(inputArg); err == nil && !info.IsDir() {
+			data, err := os.ReadFile(inputArg)
+			if err != nil {
+				return "", fmt.Errorf("error reading file %s: %w", inputArg, err)
+			}
+			return string(data), nil
+		}
+		return inputArg, nil
+	}
+
+	// Check if stdin is piped or explicitly specified via "-"
+	stat, _ := os.Stdin.Stat()
+	isPiped := (stat.Mode() & os.ModeCharDevice) == 0
+	if isPiped || (len(os.Args) >= 2 && os.Args[1] == "-") {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", fmt.Errorf("error reading stdin: %w", err)
+		}
+		return string(data), nil
+	}
+
+	return "", nil
+}
+
 func main() {
-	if len(os.Args) < 2 {
+	// 1. Check if player prerequisites are met
+	if err := player.CheckFFplayAvailable(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: ffplay is required for audio playback but was not found in your system PATH.\n")
+		fmt.Fprintf(os.Stderr, "Please install ffmpeg (e.g. 'scoop install ffmpeg' or 'winget install ffmpeg').\n")
+		logger.Log("ERROR: ffplay executable missing from PATH.")
 		os.Exit(1)
 	}
 
-	inputArg := os.Args[1]
-	var textToRead string
-
-	if info, err := os.Stat(inputArg); err == nil && !info.IsDir() {
-		data, err := os.ReadFile(inputArg)
-		if err != nil {
-			logger.Log("Error reading file %s: %v", inputArg, err)
-			os.Exit(1)
-		}
-		textToRead = string(data)
-	} else {
-		textToRead = inputArg
+	// 2. Read input text from arg, file, or stdin pipe
+	textToRead, err := readInputText()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		logger.Log("ERROR: %v", err)
+		os.Exit(1)
 	}
 
 	textToRead = strings.TrimSpace(textToRead)
 	if textToRead == "" {
+		fmt.Println("Windows Text-to-Speech (TTS) Reader")
+		fmt.Println()
+		fmt.Println("Usage:")
+		fmt.Println("  windows-tts \"text to read\"")
+		fmt.Println("  windows-tts <file-path>")
+		fmt.Println("  windows-tts -              (reads from stdin)")
+		fmt.Println("  cat file.txt | windows-tts (reads piped stdin)")
 		return
 	}
 
@@ -45,18 +81,20 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 1. Check if it's already in the cache
+	// 3. Check if it's already in the cache
 	if cache.IsCached(cachePath) {
 		logger.Log("METRIC: Cache HIT | Length: %d chars | Hash: %s", textLen, textHash)
 		playStart := time.Now()
-		_ = player.PlayCachedFile(ctx, cachePath)
+		if err := player.PlayCachedFile(ctx, cachePath); err != nil {
+			logger.Log("METRIC: Playback error: %v", err)
+		}
 		playEnd := time.Now()
 		logger.Log("METRIC: Playback Finished (Cached) | Total Time: %.3fs | Playback Time: %.3fs",
 			playEnd.Sub(startTime).Seconds(), playEnd.Sub(playStart).Seconds())
 		return
 	}
 
-	// 2. Cache MISS: Split into sentences and stream
+	// 4. Cache MISS: Split into sentences and stream
 	sentences := text.SplitSentences(textToRead)
 	if len(sentences) == 0 {
 		return
@@ -82,7 +120,7 @@ func main() {
 		_ = cacheFile.Close()
 	}
 
-	if playErr != nil {
+	if playErr != nil && !errors.Is(playErr, player.ErrFFplayNotFound) {
 		logger.Log("METRIC: Playback error or interruption: %v", playErr)
 	}
 
