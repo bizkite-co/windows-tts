@@ -1,4 +1,4 @@
-# install.ps1 - Installation script for Windows TTS Reader
+# install.ps1 - Installation script for Windows TTS Reader (Go Implementation)
 # Run this from an elevated or user PowerShell prompt to configure the TTS script.
 
 $repoDir = $PSScriptRoot
@@ -6,9 +6,9 @@ Write-Host "Setting up Windows TTS Reader in: $repoDir" -ForegroundColor Cyan
 
 # 1. Check prerequisites
 $prereqs = @{
-    "uv" = "https://github.com/astral-sh/uv"
-    "ffplay" = "ffmpeg (which includes ffplay)"
-    "autohotkey" = "AutoHotkey v2"
+    "go" = "Go programming language (https://go.dev/)"
+    "ffplay" = "ffmpeg / ffplay (https://ffmpeg.org/)"
+    "autohotkey" = "AutoHotkey v2 (https://www.autohotkey.com/)"
 }
 
 $missing = @()
@@ -23,15 +23,24 @@ if ($missing.Count -gt 0) {
     foreach ($item in $missing) {
         Write-Host "  - $item (Download/Info: $($prereqs[$item]))" -ForegroundColor Yellow
     }
-    Write-Host "`nPlease install them (e.g. using scoop: 'scoop install uv ffmpeg autohotkey') and try again." -ForegroundColor Cyan
+    Write-Host "`nPlease install them (e.g. using scoop: 'scoop install go ffmpeg autohotkey') and try again." -ForegroundColor Cyan
     exit 1
 }
 
-# 2. Install the python package globally as a CLI tool using uv
-Write-Host "Installing the python package globally using uv..." -ForegroundColor Gray
-uv tool install . --force --quiet
+# 2. Build the Go binary
+Write-Host "Building native Go binary (windows-tts.exe)..." -ForegroundColor Gray
+go build -o "$repoDir\windows-tts.exe" .
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to build windows-tts.exe"
+    exit 1
+}
 
-# 3. Create Windows Startup shortcut
+# 3. Install binary to user PATH (WindowsApps)
+$installTarget = "$env:LOCALAPPDATA\Microsoft\WindowsApps\windows-tts.exe"
+Write-Host "Installing executable to: $installTarget" -ForegroundColor Gray
+Copy-Item -Path "$repoDir\windows-tts.exe" -Destination $installTarget -Force
+
+# 4. Create Windows Startup shortcut
 $startupFolder = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"
 $shortcutPath = "$startupFolder\GlobalTTS.ahk.lnk"
 
@@ -42,7 +51,7 @@ $lnk.TargetPath = "$repoDir\GlobalTTS.ahk"
 $lnk.WorkingDirectory = $repoDir
 $lnk.Save()
 
-# 4. Terminate any old instances and launch the new script
+# 5. Terminate any old instances and launch the new script
 Write-Host "Restarting AutoHotkey script..." -ForegroundColor Green
 Get-Process -Name AutoHotkey* -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process $_ -Force }
 Start-Process -FilePath "autohotkey.exe" -ArgumentList "$repoDir\GlobalTTS.ahk" -WorkingDirectory $repoDir

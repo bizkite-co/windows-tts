@@ -1,32 +1,30 @@
-# Windows Text-to-Speech (TTS) Reader
+# Windows Text-to-Speech (TTS) Reader (Go Edition)
 
-A lightweight, zero-latency, and highly portable text-to-speech reader for Windows that runs completely natively (no WSL/Linux required!). It streams text directly to high-quality Microsoft Edge neural voices using a keyboard shortcut.
-
-This project is packaged as a standard Python package, allowing it to be published to [PyPI](https://pypi.org/) and installed globally as a CLI tool.
+A ultra-lightweight, zero-latency, and highly portable text-to-speech reader for Windows built natively in Go. It streams text directly to high-quality Microsoft Edge neural voices using a keyboard shortcut with zero runtime interpreter overhead.
 
 ## Features
-* **Zero-Latency Streaming:** Plays audio immediately as it downloads rather than waiting for the entire text to process.
-* **Smart Clipboard Fallback:** Plays selected text. If no text is selected (such as in TUIs that copy-on-select and immediately clear selection), it reads the last item copied to the clipboard.
-* **Local Audio Caching:** Automatically caches spoken passages as MP3s locally. If you read the same text again, it plays instantly from cache.
-* **Persistent Background Execution:** Starts automatically with Windows.
-* **CI/CD Integrated:** Includes GitHub Actions for linting (Ruff, Mypy) and automated deployment to PyPI on tag creation.
+* **Native Single Binary:** Written in Go for instant execution (< 2ms startup time). No Python interpreter, `uv`, or virtual environments required.
+* **Zero-Latency Streaming:** Streams audio chunks directly to `ffplay`'s stdin as they download from Microsoft Edge TTS.
+* **Smart Clipboard Fallback:** Reads selected text. If no text is selected (such as in TUIs that copy-on-select and immediately clear selection), it reads the last item copied to the clipboard.
+* **Local Audio Caching:** Automatically caches spoken passages as MP3s locally. Subsequent reads of identical text play instantly from cache.
+* **Persistent Background Execution:** AutoHotKey hotkey listener starts automatically with Windows.
 
 ## Hotkeys
 * **`AppsKey` (Menu key):** Reads the selected text or fallback clipboard item.
 * **`Ctrl + AppsKey`:** Force-confirm prompts (sends `y`), copies, and reads.
-* **`Shift + AppsKey`:** Stops the reader immediately.
+* **`Shift + AppsKey`:** Stops playback immediately.
 
 *Note: The `AppsKey` is the Application/Menu key on the right side of most keyboards (showing a menu list icon).*
 
 ## Prerequisites
 The following tools must be installed and available in your system `PATH`:
-1. [AutoHotkey v2](https://www.autohotkey.com/)
-2. [ffmpeg / ffplay](https://ffmpeg.org/) (for playing the audio stream)
-3. [uv](https://github.com/astral-sh/uv) (fast Python package manager)
+1. [Go](https://go.dev/) (v1.20+)
+2. [AutoHotkey v2](https://www.autohotkey.com/)
+3. [ffmpeg / ffplay](https://ffmpeg.org/) (for playing the audio stream)
 
-You can install all three easily via **Scoop**:
+You can install all prerequisites via **Scoop**:
 ```powershell
-scoop install autohotkey ffmpeg uv
+scoop install go ffmpeg autohotkey
 ```
 
 ## Installation
@@ -38,12 +36,12 @@ scoop install autohotkey ffmpeg uv
    ```
 
 The installer will:
-* Check for requirements.
-* Install the Python core engine globally as a CLI tool (`windows-tts`) using `uv tool install`.
-* Set up a Windows Startup folder shortcut (`GlobalTTS.ahk.lnk`) to automatically run the listener on boot.
+* Build the native `windows-tts.exe` binary.
+* Copy `windows-tts.exe` into your user `%LOCALAPPDATA%\Microsoft\WindowsApps` directory (already in PATH).
+* Set up a Windows Startup folder shortcut (`GlobalTTS.ahk.lnk`) to launch the listener on boot.
 * Start the hotkey listener in the background.
 
 ## Logs & Performance
-Logs (including cache hit/miss status, character count, time to first byte, and stream duration) are logged locally in:
+Metrics (including cache hit/miss status, character count, time to first byte, and stream duration) are logged locally:
 * `~/.config/windows-tts/debug.log`
 * Cached audio is stored in `~/.config/windows-tts/audio_cache/`

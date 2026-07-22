@@ -1,0 +1,7 @@
+.task-agent
+docs/tasks
+.venv
+.gwt/
+*.exe
+debug.log
+audio_cache/
