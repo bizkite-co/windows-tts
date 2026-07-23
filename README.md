@@ -7,6 +7,7 @@ An ultra-lightweight, zero-latency, and highly portable text-to-speech reader fo
 * **Sentence-Level Navigation:** Jump backward or forward sentence-by-sentence on the fly during active playback via keyboard shortcuts.
 * **Zero-Latency Streaming:** Streams audio chunks directly to `ffplay`'s stdin as they download from Microsoft Edge TTS.
 * **Piped STDIN & File Support:** Read text from positional arguments, files, or UNIX/PowerShell piped input (`cat file.txt | windows-tts`).
+* **Automatic Markdown Normalization:** Cleans Markdown syntax (`#`, `[link](url)`, `**bold**`, ` ``` `, etc.) for natural verbal interpretation without reading raw syntax symbols.
 * **Smart Clipboard Fallback:** Reads selected text. If no text is selected (such as in TUIs that copy-on-select and immediately clear selection), it reads the last item copied to the clipboard.
 * **Local Audio Caching:** Automatically caches spoken passages as MP3s locally. Subsequent reads of identical text play instantly from cache.
 * **Persistent Background Execution:** AutoHotKey hotkey listener starts automatically with Windows.
