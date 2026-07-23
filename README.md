@@ -31,19 +31,53 @@ You can install all prerequisites via **Scoop**:
 scoop install go ffmpeg autohotkey
 ```
 
-## Installation
-1. Clone or download this repository to your preferred local folder (e.g., `C:\Users\YourUsername\repos\windows-tts`).
-2. Open PowerShell in the directory and run the installer:
-   ```powershell
-   Set-ExecutionPolicy Bypass -Scope Process -Force
-   .\install.ps1
-   ```
+## Installation & Updates
 
-The installer will:
-* Build the native `windows-tts.exe` binary.
-* Copy `windows-tts.exe` into your user `%LOCALAPPDATA%\Microsoft\WindowsApps` directory (already in PATH).
-* Set up a Windows Startup folder shortcut (`GlobalTTS.ahk.lnk`) to launch the listener on boot.
-* Start the hotkey listener in the background.
+### Option 1: Built-in Self-Updater (Recommended)
+Once installed, update `windows-tts` anytime directly from the command line:
+```powershell
+windows-tts --update
+# or shorthand:
+windows-tts -u
+```
+
+### Option 2: PowerShell One-Liner (Fresh Install / Update)
+Run this command from PowerShell to clone/update and install automatically:
+```powershell
+Set-ExecutionPolicy Bypass -Scope Process -Force
+.\install.ps1
+```
+
+### Option 3: Developer Tool Managers
+
+#### **Mise**
+`mise` supports `windows-tts` natively via GitHub Releases (no account or package registry submission required):
+```bash
+# Install / use via mise
+mise use github-release:bizkite-co/windows-tts
+
+# Update with mise
+mise update
+```
+
+#### **WinGet (Windows Package Manager)**
+```powershell
+# Install via WinGet
+winget install bizkite.windows-tts
+
+# Update via WinGet
+winget upgrade bizkite.windows-tts
+```
+
+#### **Scoop**
+```powershell
+# Install via Scoop
+scoop bucket add windows-tts https://github.com/bizkite-co/windows-tts
+scoop install windows-tts
+
+# Update via Scoop
+scoop update windows-tts
+```
 
 ## CLI Usage
 ```powershell
@@ -60,6 +94,9 @@ Get-Content document.txt | windows-tts
 windows-tts --prev   # Skip back 1 sentence
 windows-tts --next   # Skip forward 1 sentence
 windows-tts --stop   # Stop active playback
+
+# Self-updater
+windows-tts --update # Download and install latest release
 ```
 
 ## Logs & Performance
