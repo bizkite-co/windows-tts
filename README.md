@@ -63,6 +63,6 @@ windows-tts --stop   # Stop active playback
 ```
 
 ## Logs & Performance
-Metrics (including cache hit/miss status, character count, time to first byte, and stream duration) are logged locally:
-* `~/.config/windows-tts/debug.log`
-* Cached audio is stored in `~/.config/windows-tts/audio_cache/`
+Metrics (including cache hit/miss status, character count, time to first byte, and stream duration) are stored in standard OS AppData/Cache locations:
+* **Windows:** `%LOCALAPPDATA%\windows-tts\debug.log` (audio cache in `%LOCALAPPDATA%\windows-tts\audio_cache\`)
+* **Linux / macOS:** `~/.cache/windows-tts/debug.log` (audio cache in `~/.cache/windows-tts/audio_cache/`)

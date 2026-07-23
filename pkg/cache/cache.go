@@ -10,11 +10,12 @@ import (
 var cacheDir string
 
 func init() {
-	home, err := os.UserHomeDir()
+	baseDir, err := os.UserCacheDir()
 	if err != nil {
-		home = "."
+		home, _ := os.UserHomeDir()
+		baseDir = filepath.Join(home, ".cache")
 	}
-	cacheDir = filepath.Join(home, ".config", "windows-tts", "audio_cache")
+	cacheDir = filepath.Join(baseDir, "windows-tts", "audio_cache")
 	_ = os.MkdirAll(cacheDir, 0755)
 }
 

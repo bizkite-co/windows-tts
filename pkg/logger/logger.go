@@ -9,19 +9,19 @@ import (
 )
 
 var (
-	mu            sync.Mutex
-	userConfigDir string
-	logFilePath   string
+	mu          sync.Mutex
+	logFilePath string
 )
 
 func init() {
-	home, err := os.UserHomeDir()
+	baseDir, err := os.UserCacheDir()
 	if err != nil {
-		home = "."
+		home, _ := os.UserHomeDir()
+		baseDir = filepath.Join(home, ".cache")
 	}
-	userConfigDir = filepath.Join(home, ".config", "windows-tts")
-	_ = os.MkdirAll(userConfigDir, 0755)
-	logFilePath = filepath.Join(userConfigDir, "debug.log")
+	appDataDir := filepath.Join(baseDir, "windows-tts")
+	_ = os.MkdirAll(appDataDir, 0755)
+	logFilePath = filepath.Join(appDataDir, "debug.log")
 }
 
 // Log writes a timestamped message to the debug log with log rotation.

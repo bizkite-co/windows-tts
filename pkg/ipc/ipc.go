@@ -13,11 +13,14 @@ import (
 var portFilePath string
 
 func init() {
-	home, err := os.UserHomeDir()
+	baseDir, err := os.UserCacheDir()
 	if err != nil {
-		home = "."
+		home, _ := os.UserHomeDir()
+		baseDir = filepath.Join(home, ".cache")
 	}
-	portFilePath = filepath.Join(home, ".config", "windows-tts", "ipc.port")
+	appDataDir := filepath.Join(baseDir, "windows-tts")
+	_ = os.MkdirAll(appDataDir, 0755)
+	portFilePath = filepath.Join(appDataDir, "ipc.port")
 }
 
 // StartServer starts a local TCP listener on 127.0.0.1 and writes the active port to ipc.port.
