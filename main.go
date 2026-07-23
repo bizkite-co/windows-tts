@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +17,111 @@ import (
 	"windows-tts/pkg/player"
 	"windows-tts/pkg/text"
 )
+
+type SentenceStream struct {
+	Index    int
+	Sentence string
+	mu       sync.Mutex
+	chunks   [][]byte
+	sub      chan []byte
+	done     chan struct{}
+	err      error
+}
+
+func NewSentenceStream(idx int, sentence string) *SentenceStream {
+	return &SentenceStream{
+		Index:    idx,
+		Sentence: sentence,
+		done:     make(chan struct{}),
+	}
+}
+
+func (s *SentenceStream) PushChunk(chunk []byte) {
+	s.mu.Lock()
+	cp := make([]byte, len(chunk))
+	copy(cp, chunk)
+	s.chunks = append(s.chunks, cp)
+	sub := s.sub
+	s.mu.Unlock()
+
+	if sub != nil {
+		select {
+		case sub <- cp:
+		default:
+		}
+	}
+}
+
+func (s *SentenceStream) Finish(err error) {
+	s.mu.Lock()
+	s.err = err
+	sub := s.sub
+	s.mu.Unlock()
+
+	if sub != nil {
+		close(sub)
+	}
+	close(s.done)
+}
+
+func (s *SentenceStream) Play(ctx context.Context, stdin io.Writer, cacheFile *os.File, onFirstChunk func()) error {
+	s.mu.Lock()
+	sub := make(chan []byte, 128)
+	s.sub = sub
+	existingChunks := make([][]byte, len(s.chunks))
+	copy(existingChunks, s.chunks)
+	isDone := false
+	select {
+	case <-s.done:
+		isDone = true
+	default:
+	}
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.sub = nil
+		s.mu.Unlock()
+	}()
+
+	// 1. Play already downloaded chunks
+	for _, chunk := range existingChunks {
+		if cacheFile != nil {
+			_, _ = cacheFile.Write(chunk)
+		}
+		if onFirstChunk != nil {
+			onFirstChunk()
+		}
+		if _, err := stdin.Write(chunk); err != nil {
+			return err
+		}
+	}
+
+	if isDone {
+		return nil
+	}
+
+	// 2. Stream remaining live chunks as they arrive from WebSocket
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case chunk, ok := <-sub:
+			if !ok {
+				return nil
+			}
+			if cacheFile != nil {
+				_, _ = cacheFile.Write(chunk)
+			}
+			if onFirstChunk != nil {
+				onFirstChunk()
+			}
+			if _, err := stdin.Write(chunk); err != nil {
+				return err
+			}
+		}
+	}
+}
 
 func readInputText() (string, error) {
 	if len(os.Args) >= 2 && !strings.HasPrefix(os.Args[1], "-") {
@@ -137,7 +242,7 @@ func main() {
 	if cache.IsCached(cachePath) {
 		logger.Log("METRIC: Cache HIT | Length: %d chars | Hash: %s", textLen, textHash)
 		playStart := time.Now()
-		if err := player.PlayCachedFile(sessionCtx, cachePath); err != nil && !errors.Is(err, context.Canceled) {
+		if err := player.PlayCachedFile(sessionCtx, cachePath); err != nil && sessionCtx.Err() == nil {
 			logger.Log("METRIC: Playback error: %v", err)
 		}
 		playEnd := time.Now()
@@ -151,7 +256,7 @@ func main() {
 		return
 	}
 
-	logger.Log("METRIC: Cache MISS | Length: %d chars | Hash: %s | Split into %d sentences | Streaming TTS...",
+	logger.Log("METRIC: Cache MISS | Length: %d chars | Hash: %s | Split into %d sentences | Parallel Pre-fetch Streaming...",
 		textLen, textHash, len(sentences))
 
 	cacheFile, _ := os.Create(cachePath)
@@ -161,8 +266,50 @@ func main() {
 		}
 	}()
 
+	// Prepare sentence streams
+	streams := make([]*SentenceStream, len(sentences))
+	for idx, s := range sentences {
+		streams[idx] = NewSentenceStream(idx, s)
+	}
+
+	// Downloader pool: up to 4 concurrent WebSocket downloads
+	go func() {
+		sem := make(chan struct{}, 4)
+		for _, st := range streams {
+			select {
+			case <-sessionCtx.Done():
+				return
+			default:
+			}
+
+			sem <- struct{}{}
+			go func(s *SentenceStream) {
+				defer func() { <-sem }()
+
+				outChan := make(chan []byte, 64)
+				go func() {
+					defer close(outChan)
+					err := edgetts.StreamSentence(sessionCtx, s.Sentence, voice, outChan)
+					if err != nil && sessionCtx.Err() == nil {
+						logger.Log("METRIC: Downloader error for sentence %d: %v", s.Index, err)
+					}
+				}()
+
+				for chunk := range outChan {
+					s.PushChunk(chunk)
+				}
+				s.Finish(nil)
+			}(st)
+		}
+	}()
+
 	var firstChunkOnce sync.Once
 	var firstChunkTime time.Time
+	onFirstChunk := func() {
+		firstChunkOnce.Do(func() {
+			firstChunkTime = time.Now()
+		})
+	}
 
 	i := 0
 	for i < len(sentences) {
@@ -173,68 +320,73 @@ func main() {
 		default:
 		}
 
-		currentSentence := sentences[i]
-		sentenceCtx, sentenceCancel := context.WithCancel(sessionCtx)
+		cmd := exec.CommandContext(sessionCtx, "ffplay", "-nodisp", "-autoexit", "-")
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			break
+		}
+		cmd.Stdout = nil
+		cmd.Stderr = nil
 
-		// Drain command channel or handle prev/next for current sentence
+		if err := cmd.Start(); err != nil {
+			break
+		}
+
 		skipRequested := ""
+		sentenceCmdDone := make(chan struct{})
 
-		sentenceCmdHandlerDone := make(chan struct{})
 		go func() {
-			defer close(sentenceCmdHandlerDone)
+			defer close(sentenceCmdDone)
 			for {
 				select {
-				case <-sentenceCtx.Done():
+				case <-sessionCtx.Done():
+					_ = stdin.Close()
 					return
-				case cmd := <-cmdChan:
-					if cmd == "prev" || cmd == "next" {
-						skipRequested = cmd
-						sentenceCancel()
+				case cmdStr := <-cmdChan:
+					if cmdStr == "prev" || cmdStr == "next" {
+						skipRequested = cmdStr
+						_ = stdin.Close()
 						return
-					} else if cmd == "stop" {
+					} else if cmdStr == "stop" {
 						skipRequested = "stop"
 						sessionCancel()
-						sentenceCancel()
+						_ = stdin.Close()
 						return
 					}
 				}
 			}
 		}()
 
-		chunkChan := make(chan []byte, 64)
-		go func() {
-			_ = edgetts.StreamText(sentenceCtx, []string{currentSentence}, voice, chunkChan)
-		}()
+		// Continuous playback loop: feed sentences sequentially into active ffplay stdin
+		for i < len(sentences) {
+			st := streams[i]
 
-		fTime, playErr := player.PlayStream(sentenceCtx, chunkChan, cacheFile)
-		sentenceCancel()
-		<-sentenceCmdHandlerDone
+			playErr := st.Play(sessionCtx, stdin, cacheFile, onFirstChunk)
+			if playErr != nil || skipRequested != "" || sessionCtx.Err() != nil {
+				break
+			}
 
-		if !fTime.IsZero() {
-			firstChunkOnce.Do(func() {
-				firstChunkTime = fTime
-			})
+			// Sentence finished playing seamlessly -> advance to next sentence in same ffplay process
+			i++
 		}
 
-		if playErr != nil && errors.Is(sessionCtx.Err(), context.Canceled) {
-			break
-		}
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		<-sentenceCmdDone
 
 		if skipRequested == "prev" {
-			logger.Log("METRIC: Navigation: Previous Sentence (sentence %d -> %d)", i+1, max(1, i))
+			logger.Log("METRIC: Navigation: Previous Sentence")
 			if i > 0 {
 				i--
 			}
-			continue
 		} else if skipRequested == "next" {
-			logger.Log("METRIC: Navigation: Next Sentence (sentence %d -> %d)", i+1, i+2)
-			i++
-			continue
-		} else if skipRequested == "stop" {
+			logger.Log("METRIC: Navigation: Next Sentence")
+			if i < len(sentences)-1 {
+				i++
+			}
+		} else if skipRequested == "stop" || sessionCtx.Err() != nil {
 			break
 		}
-
-		i++
 	}
 
 	if !firstChunkTime.IsZero() {
@@ -253,11 +405,4 @@ func main() {
 
 	logger.Log("METRIC: Playback Finished | Total Time: %.3fs | Playback Duration: %.3fs",
 		playEndTime.Sub(startTime).Seconds(), playbackDuration)
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
