@@ -16,6 +16,7 @@ import (
 	"windows-tts/pkg/logger"
 	"windows-tts/pkg/player"
 	"windows-tts/pkg/text"
+	"windows-tts/pkg/updater"
 )
 
 type SentenceStream struct {
@@ -169,6 +170,12 @@ func main() {
 				fmt.Fprintf(os.Stderr, "No active session: %v\n", err)
 			}
 			return
+		case "--update", "-update", "-u":
+			if err := updater.Update(); err != nil {
+				fmt.Fprintf(os.Stderr, "Update failed: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		}
 	}
 
@@ -199,6 +206,7 @@ func main() {
 		fmt.Println("  windows-tts --prev         (skip back one sentence)")
 		fmt.Println("  windows-tts --next         (skip forward one sentence)")
 		fmt.Println("  windows-tts --stop         (stop playback)")
+		fmt.Println("  windows-tts --update       (update to latest release)")
 		return
 	}
 
