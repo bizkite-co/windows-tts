@@ -13,13 +13,63 @@ An ultra-lightweight, zero-latency, and highly portable text-to-speech reader fo
 * **Persistent Background Execution:** AutoHotKey hotkey listener starts automatically with Windows.
 
 ## Hotkeys
-* **`AppsKey` (Menu key):** Reads the selected text or fallback clipboard item.
-* **`Ctrl + AppsKey`:** Force-confirm prompts (sends `y`), copies, and reads.
-* **`Shift + AppsKey`:** Stops playback immediately.
-* **`Alt + AppsKey`:** Rewinds playback by 1 sentence.
-* **`Alt + Shift + AppsKey`:** Skips forward by 1 sentence.
 
-*Note: The `AppsKey` is the Application/Menu key on the right side of most keyboards (showing a menu list icon).*
+### Who owns which keys?
+
+| Component | Technology | Owns hotkeys? |
+| --- | --- | --- |
+| **ShareX.exe** | `RegisterHotKey` | **Yes** — region/record/pause/stop (do not steal these) |
+| **sharex-sync** | Python | **No** — only SendInput’s ShareX’s chords; “Sharex-sync (cropped)” is post-capture naming |
+| **GlobalTTS.ahk** | AutoHotkey | **Yes** — windows-tts read/stop/nav only |
+| **windows-tts.exe** | Go | **No** — playback engine; no global keys |
+
+### Keychron Mac keycaps → Windows
+
+| Keycap | Usually becomes |
+| --- | --- |
+| **Control** | Ctrl |
+| **Option** | **Alt** (not Win) |
+| **Command (⌘)** | **Win** |
+
+So **Control+Option+T** = `Ctrl+Alt+T`.  
+**Control+Command+Enter** = `Ctrl+Win+Enter` = Narrator (we disable that launch shortcut on install/start).
+
+### Bindings
+
+| Action | Windows keyboard | Keychron (Mac keycaps) |
+| --- | --- | --- |
+| **Read** (selection, else clipboard) | `AppsKey` | **`Control+Option+T`** |
+| **Force read** | `Ctrl+AppsKey` | **`Control+Option+Y`** |
+| **Stop** | `Shift+AppsKey` | **`Control+Option+Backspace`** |
+| **Previous** sentence | `Alt+AppsKey` | **`Control+Option+[`** |
+| **Next** sentence | `Alt+Shift+AppsKey` | **`Control+Option+]`** |
+
+**Left alone for ShareX:** `Ctrl+Alt+R` / `W` / `X` / `P`, `Ctrl+PrintScreen`, `Shift(+Ctrl)+PrintScreen`.
+
+* Green **H** tray icon = listener running. Right-click → **Read…** tests TTS with no hotkey; **Key probe** shows what AHK receives.
+* `start-tts.ps1` **verifies** `AutoHotkey64` is running after launch.
+
+### Inventory existing hotkeys (stop guessing)
+
+Windows does **not** publish a complete list of global hotkeys in the registry or via a supported API.
+Apps claim chords in two different ways:
+
+| Mechanism | Visible how? |
+| --- | --- |
+| `RegisterHotKey` (ShareX, many native apps) | Probe with `probe-global-hotkeys.ps1` — OS returns TAKEN/FREE, **not** which process |
+| Low-level keyboard hook (AutoHotkey, some tools) | **Not enumerable** — only found in that app’s config/script |
+
+```powershell
+cd C:\Users\xgenx\repos\windows-tts
+
+# 1) OS exclusive slots (RegisterHotKey) — TAKEN vs FREE
+pwsh -File .\probe-global-hotkeys.ps1 -AlsoFunctionKeys
+
+# 2) Known app configs (ShareX, WT, PowerToys, AHK scripts) + is listener running?
+pwsh -File .\inventory-hotkeys.ps1
+```
+
+Third-party tools (e.g. Hotkey Screener / Hotkey Commander) use similar probing or undocumented internals; still cannot list every hook-based grabber.
 
 ## Prerequisites
 The following tools must be installed and available in your system `PATH`:
