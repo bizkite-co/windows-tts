@@ -10,15 +10,16 @@ Persistent
 ;   GlobalTTS.ahk  — THIS script (AutoHotkey) for windows-tts only
 ;   youtube_region_guide.ahk — separate AHK (Win+Shift+1/2/3/y/…)
 ;
-; KEYCHRON / MAC KEYCAPS (user has no key labeled "Windows"):
-;   Control  → Ctrl
-;   Option   → Alt
-;   Command ⌘ → Win   ← Command IS the Windows key
+; KEYCHRON (Windows mode — verified empirically on this machine):
+;   Control       → Ctrl
+;   Left Option   → Win   (alone opens Start menu)
+;   Command ⌘     → Alt   (typically)
+;   Right Option  → RAlt  (TTS AppsKey stand-in; works)
 ;
 ; ShareX DO NOT TOUCH: Ctrl+Alt+R / W / X / P, Ctrl+PrintScreen, Shift(+Ctrl)+PrintScreen
 
 ; ── Visible tray (proof the script is alive) ─────────────────────────────────
-A_IconTip := "windows-tts  |  Read: Ctrl+Win+S  (Control+Command+S)"
+A_IconTip := "windows-tts  |  Read: Right-Option  |  Stop: Shift+Right-Option"
 tray := A_TrayMenu
 tray.Delete()
 tray.Add("Read selection / clipboard now", (*) => HandleTTS(false))
@@ -39,30 +40,68 @@ FileAppend(
     "pid=" ProcessExist() "`n"
     "started=" A_Now "`n"
     "script=" A_ScriptFullPath "`n"
-    "read=Ctrl+Win+S (HotIf) | Ctrl+Alt+S | AppsKey`n",
+    "read=RAlt (Right-Option, stop-then-read) | AppsKey`n"
+    "stop=Shift+RAlt (Shift+Right-Option)`n",
     statusDir "\hotkey-listener.status",
     "UTF-8"
 )
 
 TrayTip(
-    "Read: Control+Command+S`n"
-    "Stop: Control+Option+Backspace",
+    "Read: Right-Option  (stops current, then reads)`n"
+    "Stop: Shift+Right-Option",
     "windows-tts hotkeys ACTIVE",
     "Iconi"
 )
 SetTimer(() => TrayTip(), -5000)
 
+; Keyboard hooks break Windows Hello / 1Password biometric (op.exe AWS auth).
+; Temporarily suspend this script while those UIs are visible.
+SetTimer(SecureUiWatch, 200)
+
+SecureUiVisible() {
+    if WinExist("ahk_class Credential Dialog Xaml Host")
+        return true
+    for hwnd in WinGetList() {
+        try {
+            if !DllCall("IsWindowVisible", "ptr", hwnd)
+                continue
+            title := WinGetTitle("ahk_id " hwnd)
+            cls := WinGetClass("ahk_id " hwnd)
+            exe := ""
+            try exe := WinGetProcessName("ahk_id " hwnd)
+            if (cls = "Credential Dialog Xaml Host")
+                return true
+            if RegExMatch(title, "i)Windows (Security|Hello)|1Password")
+                return true
+            if RegExMatch(exe, "i)^1Password") && title != ""
+                return true
+        } catch {
+        }
+    }
+    return false
+}
+
+SecureUiWatch() {
+    static weSuspended := false
+    need := SecureUiVisible()
+    if (need && !A_IsSuspended) {
+        Suspend(true)
+        weSuspended := true
+    } else if (!need && A_IsSuspended && weSuspended) {
+        Suspend(false)
+        weSuspended := false
+    }
+}
+
 ShowBindings()
 {
     MsgBox(
-        "windows-tts hotkeys`n`n"
-        "Keychron:`n"
-        "  Control+Command+S         Read  (= Ctrl+Win+S)`n"
-        "  Control+Option+S          Read  (= Ctrl+Alt+S)`n"
-        "  Control+Option+Y          Force read`n"
-        "  Control+Option+Backspace  Stop`n"
-        "  Control+Option+[ / ]      Prev / Next`n`n"
-        "Windows keyboard: AppsKey family`n`n"
+        "windows-tts hotkeys (Keychron labels)`n`n"
+        "  Right-Option              Read (stops any current playback first)`n"
+        "  Shift+Right-Option        Stop`n"
+        "  Control+Option+[ / ]      Prev / Next sentence`n`n"
+        "Windows boards: AppsKey family still works.`n"
+        "Control+Command+S removed (use Right-Option).`n"
         "ShareX R/W/X/P + PrintScreen: untouched.",
         "windows-tts bindings",
         "Iconi"
@@ -111,33 +150,24 @@ $+AppsKey:: StopTTS()
 $!AppsKey:: NavTTS("--prev", "Rewinding sentence...")
 $!+AppsKey:: NavTTS("--next", "Skipping sentence...")
 
-; ── Alternate: Keychron Mac keycaps ──────────────────────────────────────────
-; Option → Alt, Command(⌘) → Win.
+; ── Alternate: Keychron — Right-Option (RAlt) as AppsKey stand-in ────────────
 ; Leave ShareX alone: Ctrl+Alt+R / W / X / P, PrintScreen family.
-; Ctrl+Cmd+T removed (user kept Ctrl+Cmd+S only).
+; Control+Command+S removed (user preference).
 
-; Force — Control+Option+Y
-$^!y:: HandleTTS(true)
+; Shift+Right-Option → stop only (define before plain RAlt)
+$+RAlt:: StopTTS()
 
-; Stop — Control+Option+Backspace
-$^!Backspace:: StopTTS()
+; Right-Option → stop any current read, then start a new one
+$RAlt::
+{
+    StopTTS()
+    Sleep(50)  ; let --stop / ffplay kill settle briefly
+    HandleTTS(false)
+}
 
 ; Prev / Next — Control+Option+[ / ]
 $^!SC01A:: NavTTS("--prev", "Rewinding sentence...")  ; [
 $^!SC01B:: NavTTS("--next", "Skipping sentence...")   ; ]
-
-; ── Control+Command+S (speak) ────────────────────────────────────────────────
-; $#^s does NOT work: OS has RegisterHotKey on Ctrl+Win+S (TAKEN). Capture S
-; while Ctrl+Win are held instead (#HotIf).
-
-#HotIf GetKeyState("Ctrl", "P") && (GetKeyState("LWin", "P") || GetKeyState("RWin", "P"))
-*s:: {
-    HandleTTS(false)
-}
-#HotIf
-
-; Control+Option+S (Ctrl+Alt+S)
-$^!s:: HandleTTS(false)
 
 ; ── Helpers ──────────────────────────────────────────────────────────────────
 

@@ -1,25 +1,40 @@
 # Global hotkeys map (Keychron Mac keycaps)
 
-Physical map: **Control**=Ctrl · **Option**=Alt · **Command ⌘**=Win
+## Empirical Keychron map (this machine — Windows mode)
+
+Do **not** assume Mac-layout legends. On this board:
+
+| Keycap | What Windows actually receives | Evidence |
+|--------|--------------------------------|----------|
+| **Control** | Ctrl | normal |
+| **Left Option** | **Win** | alone opens **Start menu** |
+| **Command ⌘** | **Alt** (likely) | Control+Command+R matched old ShareX Ctrl+Alt+R |
+| **Right Option** | **RAlt** | TTS `$RAlt` works |
+
+So **Control+Option+R** = **Ctrl+Win+R**, not Ctrl+Alt+R.
 
 ## windows-tts (`~/repos/windows-tts/GlobalTTS.ahk`)
 
 | Action | Keys |
 |--------|------|
-| Read | Control+Command+S |
-| Read (alt) | Control+Option+S |
-| Force read | Control+Option+Y |
-| Stop | Control+Option+Backspace |
+| Read (stop current first) | **Right-Option** (RAlt) |
+| Stop | **Shift+Right-Option** |
+| Force read | Ctrl+AppsKey (Windows boards) |
 | Prev / next sentence | Control+Option+[ / ] |
-| AppsKey family | (Windows boards with Menu key) |
+| AppsKey family | still on Windows boards with Menu key |
+
+**Removed:** Control+Command+S / Shift+S family (false-negative rabbit hole)
 
 ## youtube-region-guide (`~/repos/snipping-tool/src/youtube_region_guide.ahk`)
 
 | Action | Keys |
 |--------|------|
-| Resize ~1080p / 720p / 1440p | **Control+Option+1 / 2 / 3** |
-| Overlay 1080 / 720 / 1440 | **Control+Option+Shift+1 / 2 / 3** |
+| Resize max aspect (16:9) | **Control+Command+1 / 2 / 3** (or Control+Option+1/2/3) |
+| Overlay framing guide | **Control+Option+Shift+1 / 2 / 3** |
 | Dismiss overlay | Esc |
+
+Resize uses preset **aspect only** (e.g. 16:9) and grows the window as large as
+the work area allows — not locked to 1920×1080 / 2560×1440 pixel sizes.
 
 ### Broken / avoided chords
 
