@@ -5,3 +5,4 @@ docs/tasks
 *.exe
 debug.log
 audio_cache/
+.task-agent
