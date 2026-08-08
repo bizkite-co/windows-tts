@@ -328,7 +328,8 @@ func main() {
 		default:
 		}
 
-		cmd := exec.CommandContext(sessionCtx, "ffplay", "-nodisp", "-autoexit", "-")
+		// -f mp3: stdin has no container probe info; helps flaky essentials builds exit cleanly.
+		cmd := exec.CommandContext(sessionCtx, "ffplay", "-nodisp", "-autoexit", "-f", "mp3", "-")
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			break
@@ -341,14 +342,17 @@ func main() {
 		}
 
 		skipRequested := ""
+		// Local cancel so the IPC watcher exits after this ffplay session ends.
+		// Without this, <-sentenceCmdDone deadlocks after normal playback (sessionCtx
+		// stays open) and leaves zombie windows-tts processes.
+		ffplayCtx, ffplayCancel := context.WithCancel(sessionCtx)
 		sentenceCmdDone := make(chan struct{})
 
 		go func() {
 			defer close(sentenceCmdDone)
 			for {
 				select {
-				case <-sessionCtx.Done():
-					_ = stdin.Close()
+				case <-ffplayCtx.Done():
 					return
 				case cmdStr := <-cmdChan:
 					if cmdStr == "prev" || cmdStr == "next" {
@@ -379,6 +383,7 @@ func main() {
 		}
 
 		_ = stdin.Close()
+		ffplayCancel()
 		_ = cmd.Wait()
 		<-sentenceCmdDone
 
@@ -393,6 +398,9 @@ func main() {
 				i++
 			}
 		} else if skipRequested == "stop" || sessionCtx.Err() != nil {
+			break
+		} else if i >= len(sentences) {
+			// Finished all sentences normally
 			break
 		}
 	}

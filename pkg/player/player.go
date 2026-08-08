@@ -44,7 +44,7 @@ func PlayStream(ctx context.Context, chunkChan <-chan []byte, cacheFile *os.File
 		return time.Time{}, fmt.Errorf("%w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, "ffplay", "-nodisp", "-autoexit", "-")
+	cmd := exec.CommandContext(ctx, "ffplay", "-nodisp", "-autoexit", "-f", "mp3", "-")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return time.Time{}, err
